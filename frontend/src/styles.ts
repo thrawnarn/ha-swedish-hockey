@@ -143,23 +143,6 @@ export const cardStyles = css`
       /* Sideways is the card's own; up and down still scroll the page. */
       .card.swipe { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
       .card.swipe img { -webkit-user-drag: none; }
-      .swipe-dots {
-        position: relative;
-        z-index: 5;
-        display: flex;
-        justify-content: center;
-        gap: 5px;
-        margin-top: 10px;
-      }
-      .swipe-dot {
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        background: var(--secondary-text-color);
-        opacity: 0.3;
-      }
-      .swipe-dot.home { width: 9px; border-radius: 3px; }
-      .swipe-dot.on { opacity: 0.9; background: var(--primary-color); }
       .home-bg, .away-bg {
         position: absolute;
         top: -20%;

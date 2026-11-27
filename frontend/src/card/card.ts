@@ -199,7 +199,6 @@ export class HockeyMatchCard extends LitElement {
                 </div>
                 ${isLive ? lastGoal(live!) : nothing}`
             : this.otherGame(ctx, slides.list[slides.index])}
-          ${this.dots(slides)}
         </div>
         ${footer(ctx, buttons)} ${this.dialog(ctx)}
       </ha-card>
@@ -367,21 +366,5 @@ export class HockeyMatchCard extends LitElement {
         ${sideButton(ctx, row.away_code, row.away_team, awayLogo ?? undefined)}
       </div>
     `;
-  }
-
-  // Where in the games the face is; a tap on the bar goes back to the game it
-  // shows by itself.
-  private dots(slides: ReturnType<HockeyMatchCard["slides"]>) {
-    if (slides.list.length < 2) return nothing;
-    const back = () => (this._offset = null);
-    return html`<div class="swipe-dots" aria-hidden="true">
-      ${slides.list.map(
-        (s, i) =>
-          html`<span
-            class="swipe-dot ${i === slides.index ? "on" : ""} ${s.kind === "home" ? "home" : ""}"
-            @click=${s.kind === "home" ? back : nothing}
-          ></span>`,
-      )}
-    </div>`;
   }
 }

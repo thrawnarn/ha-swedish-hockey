@@ -870,23 +870,6 @@ var cardStyles = i`
       /* Sideways is the card's own; up and down still scroll the page. */
       .card.swipe { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
       .card.swipe img { -webkit-user-drag: none; }
-      .swipe-dots {
-        position: relative;
-        z-index: 5;
-        display: flex;
-        justify-content: center;
-        gap: 5px;
-        margin-top: 10px;
-      }
-      .swipe-dot {
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        background: var(--secondary-text-color);
-        opacity: 0.3;
-      }
-      .swipe-dot.home { width: 9px; border-radius: 3px; }
-      .swipe-dot.on { opacity: 0.9; background: var(--primary-color); }
       .home-bg, .away-bg {
         position: absolute;
         top: -20%;
@@ -5132,7 +5115,6 @@ var HockeyMatchCard = class extends i4 {
                   ${sideButton(ctx, a3.away_code, a3.away_team, a3.away_logo)}
                 </div>
                 ${isLive ? lastGoal(live) : A}` : this.otherGame(ctx, slides.list[slides.index])}
-          ${this.dots(slides)}
         </div>
         ${footer(ctx, buttons)} ${this.dialog(ctx)}
       </ha-card>
@@ -5274,20 +5256,6 @@ var HockeyMatchCard = class extends i4 {
         ${sideButton(ctx, row.away_code, row.away_team, awayLogo ?? void 0)}
       </div>
     `;
-  }
-  // Where in the games the face is; a tap on the bar goes back to the game it
-  // shows by itself.
-  dots(slides) {
-    if (slides.list.length < 2) return A;
-    const back = () => this._offset = null;
-    return b2`<div class="swipe-dots" aria-hidden="true">
-      ${slides.list.map(
-      (s4, i5) => b2`<span
-            class="swipe-dot ${i5 === slides.index ? "on" : ""} ${s4.kind === "home" ? "home" : ""}"
-            @click=${s4.kind === "home" ? back : A}
-          ></span>`
-    )}
-    </div>`;
   }
 };
 HockeyMatchCard.properties = {
