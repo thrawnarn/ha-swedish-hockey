@@ -11,7 +11,7 @@ async function editor(tag) {
   return element;
 }
 
-const names = (schema) => schema.flatMap((s) => (s.schema ? s.schema.map((f) => f.name) : [s.name]));
+const names = (schema) => schema.flatMap((s) => (s.schema ? names(s.schema) : [s.name]));
 
 test("the card's editor offers the teams this Home Assistant has", async () => {
   const element = await editor("hockey-match-card-editor");

@@ -15,7 +15,7 @@ import { HockeyController } from "../controller";
 import { cardStyles, phoneDialogStyles } from "../styles";
 import { findTeams } from "../teams";
 import { localeOf } from "../time";
-import type { CardConfig, HomeAssistant, Row } from "../types";
+import type { CardConfig, HassEntity, HomeAssistant, Row } from "../types";
 import { badge } from "../parts/common";
 import { compactFace, compactStyles } from "./compact";
 import {
@@ -33,9 +33,13 @@ import {
 export class HockeyMatchCard extends LitElement {
   declare hass: HomeAssistant;
   protected declare _config: CardConfig;
-  /** The face's own choice between a held result and the next game, pinned to
-   *  the result it was made about. */
-  protected declare _view: { id: string | null; choice: "next" | "result" } | null;
+  /** How far the face has been swiped from the game it would show by itself,
+   *  pinned to that game: a new game resets it. */
+  protected declare _offset: { key: string; n: number } | null;
+  /** The games after the next one, read once a swipe goes looking for them. */
+  protected declare _upcoming: Row[] | null;
+  private _upcomingAt = 0;
+  private _swipe: { x: number; y: number; id: number } | null = null;
   /** The reload offered while the sensor is unavailable: under way, or why it
    *  was refused. */
   protected declare _reload: "busy" | { error: string } | null;
@@ -45,7 +49,8 @@ export class HockeyMatchCard extends LitElement {
   static override properties = {
     hass: { attribute: false },
     _config: { state: true },
-    _view: { state: true },
+    _offset: { state: true },
+    _upcoming: { state: true },
     _reload: { state: true },
   };
 
@@ -122,16 +127,12 @@ export class HockeyMatchCard extends LitElement {
     // "is there data" is not the question - in_progress is.
     const isLive = live?.attributes?.in_progress === true;
 
-    // After the whistle the result stays up for a while, with an arrow across
-    // to the next fixture. _view pins the choice once the user has made one.
+    // After the whistle the result stays up for a while before the face
+    // moves on to the next fixture.
     const holdHours = Number(this._config.result_hours ?? 6);
     const lastResult: Row | null = next?.attributes?.last_result ?? null;
     const recent = !isLive && resultIsRecent(lastResult, holdHours);
-    // Pinned to the result it was made about: a choice to skip one game's
-    // score must not hide the next game's.
-    const pinned = this._view?.id === (lastResult?.start ?? null) ? this._view?.choice : null;
-    const showResult = isLive || (recent && pinned !== "next");
-    const canToggle = recent;
+    const showResult = isLive || recent;
 
     // A held result is drawn from last_result on the next-game sensor, so the
     // live sensor is only the source while a game is actually being played.
@@ -153,6 +154,7 @@ export class HockeyMatchCard extends LitElement {
     }
 
     const a = showingHeldResult ? (lastResult as Row) : (source.attributes ?? {});
+    const slides = this.slides(isLive, showingHeldResult ? lastResult : null, next);
     if (this._config.compact) {
       // One row: no title, no footer; a held result goes back to the next
       // game on its own once result_hours is up.
@@ -171,28 +173,33 @@ export class HockeyMatchCard extends LitElement {
     }
     return html`
       <ha-card>
-        ${this._config.title || canToggle
-          ? html`<div class="title">
-              <span>${this._config.title ?? ""}</span>
-              ${canToggle ? this.toggle(showResult, lastResult?.start ?? null) : nothing}
-            </div>`
+        ${this._config.title
+          ? html`<div class="title"><span>${this._config.title}</span></div>`
           : nothing}
-        <div class="card">
-          ${badge(a.home_logo, "home-bg")} ${badge(a.away_logo, "away-bg")}
-          <div class="content">
-            ${sideButton(ctx, a.home_code, a.home_team, a.home_logo)}
-            ${this.middle(
-              ctx,
-              isLive
-                ? liveMiddle(ctx, live!)
-                : showResult
-                  ? resultMiddle(ctx, lastResult, live)
-                  : nextMiddle(ctx, next),
-              isLive || showResult ? null : nextGameOf(next),
-            )}
-            ${sideButton(ctx, a.away_code, a.away_team, a.away_logo)}
-          </div>
-          ${isLive ? lastGoal(live!) : nothing}
+        <div
+          class="card swipe"
+          @pointerdown=${this.swipeStart}
+          @pointerup=${(e: PointerEvent) => this.swipeEnd(e, slides)}
+          @pointercancel=${() => (this._swipe = null)}
+        >
+          ${slides.at === 0
+            ? html`${badge(a.home_logo, "home-bg")} ${badge(a.away_logo, "away-bg")}
+                <div class="content">
+                  ${sideButton(ctx, a.home_code, a.home_team, a.home_logo)}
+                  ${this.middle(
+                    ctx,
+                    isLive
+                      ? liveMiddle(ctx, live!)
+                      : showResult
+                        ? resultMiddle(ctx, lastResult, live)
+                        : nextMiddle(ctx, next),
+                    isLive || showResult ? null : nextGameOf(next),
+                  )}
+                  ${sideButton(ctx, a.away_code, a.away_team, a.away_logo)}
+                </div>
+                ${isLive ? lastGoal(live!) : nothing}`
+            : this.otherGame(ctx, slides.list[slides.index])}
+          ${this.dots(slides)}
         </div>
         ${footer(ctx, buttons)} ${this.dialog(ctx)}
       </ha-card>
@@ -242,19 +249,139 @@ export class HockeyMatchCard extends LitElement {
     </ha-card>`;
   }
 
-  private toggle(showingResult: boolean, resultId: string | null) {
-    const label = showingResult ? "Visa nästa match" : "Visa resultatet";
+  // ---- Swiping between games ------------------------------------------------
+  //
+  // The face shows one game by itself - the live one, a result just in, or
+  // the next fixture. A swipe to the right goes back through the results the
+  // next-game sensor keeps, one to the left on through the games after it,
+  // which are read from the schedule the first time a swipe asks for them.
+
+  /** Every game the face can be swiped to, oldest first, and where it is. */
+  private slides(isLive: boolean, held: Row | null, next: HassEntity | undefined) {
+    const recent: Row[] = Array.isArray(next?.attributes?.recent_results)
+      ? next!.attributes.recent_results
+      : [];
+    const home = isLive ? "live" : held ? `r:${held.game_id ?? held.start}` : `n:${next?.state}`;
+    const upcomingGame = nextGameOf(next);
+    // The game the face would show by itself, as a start time to sort by.
+    const pivot = isLive
+      ? new Date(this.ctl.state(this.ctl.ids.live)?.attributes?.game_start ?? Date.now()).getTime()
+      : held
+        ? new Date(held.start).getTime()
+        : new Date(next?.state ?? Date.now()).getTime();
+    const past = recent
+      .filter((r) => new Date(r.start).getTime() < pivot)
+      .sort((x, y) => new Date(x.start).getTime() - new Date(y.start).getTime())
+      .map((row) => ({ kind: "result" as const, row }));
+    const later: { kind: "next"; row: Row }[] = [];
+    if (upcomingGame && new Date(upcomingGame.start).getTime() > pivot) {
+      later.push({ kind: "next", row: upcomingGame });
+    }
+    const seen = new Set(later.map((s) => s.row.game_id));
+    for (const row of this._upcoming ?? []) {
+      if (seen.has(row.game_id) || !(new Date(row.start).getTime() > pivot)) continue;
+      later.push({ kind: "next", row });
+    }
+    const list: ({ kind: "home" } | { kind: "result" | "next"; row: Row })[] = [
+      ...past,
+      { kind: "home" },
+      ...later,
+    ];
+    const zero = past.length;
+    const n = this._offset?.key === home ? this._offset.n : 0;
+    const index = Math.max(0, Math.min(list.length - 1, zero + n));
+    return { list, index, at: index - zero, home, zero };
+  }
+
+  private swipeStart = (e: PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    this._swipe = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  };
+
+  private swipeEnd(e: PointerEvent, slides: ReturnType<HockeyMatchCard["slides"]>) {
+    const start = this._swipe;
+    this._swipe = null;
+    if (!start || start.id !== e.pointerId) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    // A swipe is not also a tap on whatever it started on.
+    const swallow = (ev: Event) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+    };
+    this.renderRoot.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => this.renderRoot.removeEventListener("click", swallow, { capture: true }), 0);
+    this.step(dx < 0 ? 1 : -1, slides);
+  }
+
+  private step(by: number, slides: ReturnType<HockeyMatchCard["slides"]>) {
+    const target = slides.index + by;
+    if (by > 0 && target >= slides.list.length - 1) this.loadUpcoming();
+    if (target < 0 || target >= slides.list.length) return;
+    this._offset = { key: slides.home, n: target - slides.zero };
+  }
+
+  // The rest of the season is not needed for this; six games are plenty, and
+  // they are read again at most once an hour.
+  private async loadUpcoming() {
+    if (Date.now() - this._upcomingAt < 3600e3) return;
+    this._upcomingAt = Date.now();
+    try {
+      const data = await this.ctl.ask("get_schedule", { team: this.ctl.teamRef(), limit: 8 });
+      const now = Date.now();
+      this._upcoming = (data?.games ?? []).filter(
+        (g: Row) => g.state === "pre-game" && new Date(g.start).getTime() > now,
+      );
+    } catch (err) {
+      this._upcomingAt = 0;
+    }
+  }
+
+  private otherGame(ctx: Ctx, slide: { kind: "result" | "next"; row: Row } | any) {
+    const row: Row = slide.row;
+    const homeLogo = row.home_logo ?? this.ctl.crestOf(row.home_code, row.home_team);
+    const awayLogo = row.away_logo ?? this.ctl.crestOf(row.away_code, row.away_team);
+    const played = slide.kind === "result";
+    const open = played
+      ? () => {
+          this.ctl.openBarButton("results");
+          this.ctl.loadRecap(row);
+        }
+      : () => this.ctl.openPreview(row);
+    const fake = { state: row.start, attributes: row } as unknown as HassEntity;
     return html`
-      <button
-        class="view-toggle"
-        title=${label}
-        aria-label=${label}
-        @click=${() => {
-          this._view = { id: resultId, choice: showingResult ? "next" : "result" };
-        }}
-      >
-        ${showingResult ? "›" : "‹"}
-      </button>
+      ${badge(homeLogo, "home-bg")} ${badge(awayLogo, "away-bg")}
+      <div class="content">
+        ${sideButton(ctx, row.home_code, row.home_team, homeLogo ?? undefined)}
+        <div
+          class="middle tappable"
+          role="button"
+          tabindex="0"
+          title=${played ? "Matchen" : "Inför matchen"}
+          @click=${open}
+          @keydown=${onActivate(open)}
+        >
+          ${played ? resultMiddle(ctx, row, undefined) : nextMiddle(ctx, fake)}
+        </div>
+        ${sideButton(ctx, row.away_code, row.away_team, awayLogo ?? undefined)}
+      </div>
     `;
+  }
+
+  // Where in the games the face is; a tap on the bar goes back to the game it
+  // shows by itself.
+  private dots(slides: ReturnType<HockeyMatchCard["slides"]>) {
+    if (slides.list.length < 2) return nothing;
+    const back = () => (this._offset = null);
+    return html`<div class="swipe-dots" aria-hidden="true">
+      ${slides.list.map(
+        (s, i) =>
+          html`<span
+            class="swipe-dot ${i === slides.index ? "on" : ""} ${s.kind === "home" ? "home" : ""}"
+            @click=${s.kind === "home" ? back : nothing}
+          ></span>`,
+      )}
+    </div>`;
   }
 }

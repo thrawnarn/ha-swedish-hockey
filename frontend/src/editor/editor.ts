@@ -12,6 +12,7 @@ interface FormField {
   flatten?: boolean;
   selector?: Record<string, unknown>;
   schema?: FormField[];
+  title?: string;
 }
 
 const LABELS: Record<string, string> = {
@@ -22,7 +23,9 @@ const LABELS: Record<string, string> = {
   show_powerplay: "Power play",
   show_shots: "Shots on goal",
   show_tv: "TV channel",
+  show_live: "Live (tonight’s games)",
   show_events: "Event log",
+  show_preview: "Match info",
   show_table: "League table",
   show_results: "Previous results",
   show_stats: "Statistics",
@@ -70,11 +73,28 @@ export class HockeyMatchCardEditor extends LitElement {
           { name: "show_powerplay", selector: { boolean: {} } },
           { name: "show_shots", selector: { boolean: {} } },
           { name: "show_tv", selector: { boolean: {} } },
-          { name: "show_events", selector: { boolean: {} } },
-          { name: "show_table", selector: { boolean: {} } },
-          { name: "show_results", selector: { boolean: {} } },
           { name: "show_stats", selector: { boolean: {} } },
           { name: "show_odds", selector: { boolean: {} } },
+        ],
+      },
+      {
+        type: "expandable",
+        name: "",
+        flatten: true,
+        title: "Buttons",
+        schema: [
+          {
+            type: "grid",
+            name: "",
+            flatten: true,
+            schema: [
+              { name: "show_live", selector: { boolean: {} } },
+              { name: "show_events", selector: { boolean: {} } },
+              { name: "show_preview", selector: { boolean: {} } },
+              { name: "show_table", selector: { boolean: {} } },
+              { name: "show_results", selector: { boolean: {} } },
+            ],
+          },
         ],
       },
       {

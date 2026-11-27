@@ -583,7 +583,9 @@ var DEFAULTS = {
   show_powerplay: true,
   show_shots: true,
   show_tv: true,
+  show_live: true,
   show_events: true,
+  show_preview: true,
   show_table: true,
   show_results: true,
   show_stats: true,
@@ -865,6 +867,26 @@ var cardStyles = i`
       .final.won { color: var(--success-color, var(--green-color, #43a047)); }
       .final.lost { color: var(--secondary-text-color); }
       .card { position: relative; overflow: hidden; padding: 20px 16px; }
+      /* Sideways is the card's own; up and down still scroll the page. */
+      .card.swipe { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+      .card.swipe img { -webkit-user-drag: none; }
+      .swipe-dots {
+        position: relative;
+        z-index: 5;
+        display: flex;
+        justify-content: center;
+        gap: 5px;
+        margin-top: 10px;
+      }
+      .swipe-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--secondary-text-color);
+        opacity: 0.3;
+      }
+      .swipe-dot.home { width: 9px; border-radius: 3px; }
+      .swipe-dot.on { opacity: 0.9; background: var(--primary-color); }
       .home-bg, .away-bg {
         position: absolute;
         top: -20%;
@@ -4927,7 +4949,7 @@ function barButtons(ctx, live, ids, showResult, next) {
       icon: "mdi:broadcast",
       label: "Live",
       badge: liveGames ? String(liveGames) : null,
-      show: liveGames > 0
+      show: cfg.show_live !== false && liveGames > 0
     },
     {
       id: "events",
@@ -4943,7 +4965,7 @@ function barButtons(ctx, live, ids, showResult, next) {
       icon: "mdi:sword-cross",
       label: "Matchinfo",
       badge: null,
-      show: Boolean(upcoming),
+      show: cfg.show_preview !== false && Boolean(upcoming),
       game: upcoming
     },
     {
@@ -4997,7 +5019,13 @@ function footer(ctx, buttons) {
 var HockeyMatchCard = class extends i4 {
   constructor() {
     super(...arguments);
+    this._upcomingAt = 0;
+    this._swipe = null;
     this.ctl = new HockeyController(this);
+    this.swipeStart = (e4) => {
+      if (e4.pointerType === "mouse" && e4.button !== 0) return;
+      this._swipe = { x: e4.clientX, y: e4.clientY, id: e4.pointerId };
+    };
   }
   static getConfigElement() {
     return document.createElement("hockey-match-card-editor");
@@ -5055,9 +5083,7 @@ var HockeyMatchCard = class extends i4 {
     const holdHours = Number(this._config.result_hours ?? 6);
     const lastResult = next?.attributes?.last_result ?? null;
     const recent = !isLive && resultIsRecent(lastResult, holdHours);
-    const pinned = this._view?.id === (lastResult?.start ?? null) ? this._view?.choice : null;
-    const showResult = isLive || recent && pinned !== "next";
-    const canToggle = recent;
+    const showResult = isLive || recent;
     const source = isLive ? live : next;
     const showingHeldResult = showResult && !isLive && lastResult;
     const { buttons, sources } = barButtons({ config: this._config, ctl }, live, ids, showResult, next);
@@ -5071,6 +5097,7 @@ var HockeyMatchCard = class extends i4 {
       return this.unavailable(isLive);
     }
     const a3 = showingHeldResult ? lastResult : source.attributes ?? {};
+    const slides = this.slides(isLive, showingHeldResult ? lastResult : null, next);
     if (this._config.compact) {
       return b2`<ha-card class="compact-card">
         ${compactFace(
@@ -5087,22 +5114,25 @@ var HockeyMatchCard = class extends i4 {
     }
     return b2`
       <ha-card>
-        ${this._config.title || canToggle ? b2`<div class="title">
-              <span>${this._config.title ?? ""}</span>
-              ${canToggle ? this.toggle(showResult, lastResult?.start ?? null) : A}
-            </div>` : A}
-        <div class="card">
-          ${badge(a3.home_logo, "home-bg")} ${badge(a3.away_logo, "away-bg")}
-          <div class="content">
-            ${sideButton(ctx, a3.home_code, a3.home_team, a3.home_logo)}
-            ${this.middle(
+        ${this._config.title ? b2`<div class="title"><span>${this._config.title}</span></div>` : A}
+        <div
+          class="card swipe"
+          @pointerdown=${this.swipeStart}
+          @pointerup=${(e4) => this.swipeEnd(e4, slides)}
+          @pointercancel=${() => this._swipe = null}
+        >
+          ${slides.at === 0 ? b2`${badge(a3.home_logo, "home-bg")} ${badge(a3.away_logo, "away-bg")}
+                <div class="content">
+                  ${sideButton(ctx, a3.home_code, a3.home_team, a3.home_logo)}
+                  ${this.middle(
       ctx,
       isLive ? liveMiddle(ctx, live) : showResult ? resultMiddle(ctx, lastResult, live) : nextMiddle(ctx, next),
       isLive || showResult ? null : nextGameOf(next)
     )}
-            ${sideButton(ctx, a3.away_code, a3.away_team, a3.away_logo)}
-          </div>
-          ${isLive ? lastGoal(live) : A}
+                  ${sideButton(ctx, a3.away_code, a3.away_team, a3.away_logo)}
+                </div>
+                ${isLive ? lastGoal(live) : A}` : this.otherGame(ctx, slides.list[slides.index])}
+          ${this.dots(slides)}
         </div>
         ${footer(ctx, buttons)} ${this.dialog(ctx)}
       </ha-card>
@@ -5149,26 +5179,122 @@ var HockeyMatchCard = class extends i4 {
       ${error ? b2`<div class="reload-error">${error}</div>` : A}
     </ha-card>`;
   }
-  toggle(showingResult, resultId) {
-    const label = showingResult ? "Visa n\xE4sta match" : "Visa resultatet";
+  // ---- Swiping between games ------------------------------------------------
+  //
+  // The face shows one game by itself - the live one, a result just in, or
+  // the next fixture. A swipe to the right goes back through the results the
+  // next-game sensor keeps, one to the left on through the games after it,
+  // which are read from the schedule the first time a swipe asks for them.
+  /** Every game the face can be swiped to, oldest first, and where it is. */
+  slides(isLive, held, next) {
+    const recent = Array.isArray(next?.attributes?.recent_results) ? next.attributes.recent_results : [];
+    const home = isLive ? "live" : held ? `r:${held.game_id ?? held.start}` : `n:${next?.state}`;
+    const upcomingGame = nextGameOf(next);
+    const pivot = isLive ? new Date(this.ctl.state(this.ctl.ids.live)?.attributes?.game_start ?? Date.now()).getTime() : held ? new Date(held.start).getTime() : new Date(next?.state ?? Date.now()).getTime();
+    const past = recent.filter((r4) => new Date(r4.start).getTime() < pivot).sort((x2, y3) => new Date(x2.start).getTime() - new Date(y3.start).getTime()).map((row) => ({ kind: "result", row }));
+    const later = [];
+    if (upcomingGame && new Date(upcomingGame.start).getTime() > pivot) {
+      later.push({ kind: "next", row: upcomingGame });
+    }
+    const seen = new Set(later.map((s4) => s4.row.game_id));
+    for (const row of this._upcoming ?? []) {
+      if (seen.has(row.game_id) || !(new Date(row.start).getTime() > pivot)) continue;
+      later.push({ kind: "next", row });
+    }
+    const list = [
+      ...past,
+      { kind: "home" },
+      ...later
+    ];
+    const zero = past.length;
+    const n4 = this._offset?.key === home ? this._offset.n : 0;
+    const index = Math.max(0, Math.min(list.length - 1, zero + n4));
+    return { list, index, at: index - zero, home, zero };
+  }
+  swipeEnd(e4, slides) {
+    const start = this._swipe;
+    this._swipe = null;
+    if (!start || start.id !== e4.pointerId) return;
+    const dx = e4.clientX - start.x;
+    const dy = e4.clientY - start.y;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const swallow = (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+    };
+    this.renderRoot.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => this.renderRoot.removeEventListener("click", swallow, { capture: true }), 0);
+    this.step(dx < 0 ? 1 : -1, slides);
+  }
+  step(by, slides) {
+    const target = slides.index + by;
+    if (by > 0 && target >= slides.list.length - 1) this.loadUpcoming();
+    if (target < 0 || target >= slides.list.length) return;
+    this._offset = { key: slides.home, n: target - slides.zero };
+  }
+  // The rest of the season is not needed for this; six games are plenty, and
+  // they are read again at most once an hour.
+  async loadUpcoming() {
+    if (Date.now() - this._upcomingAt < 36e5) return;
+    this._upcomingAt = Date.now();
+    try {
+      const data = await this.ctl.ask("get_schedule", { team: this.ctl.teamRef(), limit: 8 });
+      const now = Date.now();
+      this._upcoming = (data?.games ?? []).filter(
+        (g2) => g2.state === "pre-game" && new Date(g2.start).getTime() > now
+      );
+    } catch (err) {
+      this._upcomingAt = 0;
+    }
+  }
+  otherGame(ctx, slide) {
+    const row = slide.row;
+    const homeLogo = row.home_logo ?? this.ctl.crestOf(row.home_code, row.home_team);
+    const awayLogo = row.away_logo ?? this.ctl.crestOf(row.away_code, row.away_team);
+    const played = slide.kind === "result";
+    const open = played ? () => {
+      this.ctl.openBarButton("results");
+      this.ctl.loadRecap(row);
+    } : () => this.ctl.openPreview(row);
+    const fake = { state: row.start, attributes: row };
     return b2`
-      <button
-        class="view-toggle"
-        title=${label}
-        aria-label=${label}
-        @click=${() => {
-      this._view = { id: resultId, choice: showingResult ? "next" : "result" };
-    }}
-      >
-        ${showingResult ? "\u203A" : "\u2039"}
-      </button>
+      ${badge(homeLogo, "home-bg")} ${badge(awayLogo, "away-bg")}
+      <div class="content">
+        ${sideButton(ctx, row.home_code, row.home_team, homeLogo ?? void 0)}
+        <div
+          class="middle tappable"
+          role="button"
+          tabindex="0"
+          title=${played ? "Matchen" : "Inf\xF6r matchen"}
+          @click=${open}
+          @keydown=${onActivate(open)}
+        >
+          ${played ? resultMiddle(ctx, row, void 0) : nextMiddle(ctx, fake)}
+        </div>
+        ${sideButton(ctx, row.away_code, row.away_team, awayLogo ?? void 0)}
+      </div>
     `;
+  }
+  // Where in the games the face is; a tap on the bar goes back to the game it
+  // shows by itself.
+  dots(slides) {
+    if (slides.list.length < 2) return A;
+    const back = () => this._offset = null;
+    return b2`<div class="swipe-dots" aria-hidden="true">
+      ${slides.list.map(
+      (s4, i5) => b2`<span
+            class="swipe-dot ${i5 === slides.index ? "on" : ""} ${s4.kind === "home" ? "home" : ""}"
+            @click=${s4.kind === "home" ? back : A}
+          ></span>`
+    )}
+    </div>`;
   }
 };
 HockeyMatchCard.properties = {
   hass: { attribute: false },
   _config: { state: true },
-  _view: { state: true },
+  _offset: { state: true },
+  _upcoming: { state: true },
   _reload: { state: true }
 };
 HockeyMatchCard.styles = [cardStyles, phoneDialogStyles, compactStyles];
@@ -5507,7 +5633,9 @@ var LABELS = {
   show_powerplay: "Power play",
   show_shots: "Shots on goal",
   show_tv: "TV channel",
+  show_live: "Live (tonight\u2019s games)",
   show_events: "Event log",
+  show_preview: "Match info",
   show_table: "League table",
   show_results: "Previous results",
   show_stats: "Statistics",
@@ -5544,11 +5672,28 @@ var HockeyMatchCardEditor = class extends i4 {
           { name: "show_powerplay", selector: { boolean: {} } },
           { name: "show_shots", selector: { boolean: {} } },
           { name: "show_tv", selector: { boolean: {} } },
-          { name: "show_events", selector: { boolean: {} } },
-          { name: "show_table", selector: { boolean: {} } },
-          { name: "show_results", selector: { boolean: {} } },
           { name: "show_stats", selector: { boolean: {} } },
           { name: "show_odds", selector: { boolean: {} } }
+        ]
+      },
+      {
+        type: "expandable",
+        name: "",
+        flatten: true,
+        title: "Buttons",
+        schema: [
+          {
+            type: "grid",
+            name: "",
+            flatten: true,
+            schema: [
+              { name: "show_live", selector: { boolean: {} } },
+              { name: "show_events", selector: { boolean: {} } },
+              { name: "show_preview", selector: { boolean: {} } },
+              { name: "show_table", selector: { boolean: {} } },
+              { name: "show_results", selector: { boolean: {} } }
+            ]
+          }
         ]
       },
       {

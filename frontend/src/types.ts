@@ -65,7 +65,9 @@ export interface CardConfig {
   show_powerplay?: boolean;
   show_shots?: boolean;
   show_tv?: boolean;
+  show_live?: boolean;
   show_events?: boolean;
+  show_preview?: boolean;
   show_table?: boolean;
   show_results?: boolean;
   show_stats?: boolean;

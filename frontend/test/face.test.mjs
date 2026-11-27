@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { $, $$, CARD_CONFIG, hassWith, mount, tap, text, unmount } from "./harness.mjs";
+import { $, $$, CARD_CONFIG, hassWith, mount, settle, tap, text, unmount } from "./harness.mjs";
 import { liveSensor, OURS, ourGames, REGISTRY, resultOf, sensors } from "./fixture.mjs";
 
 test("between games the card shows the next fixture", async () => {
@@ -19,15 +19,44 @@ test("the footer offers the next game's page, the table and the earlier results"
   unmount(card);
 });
 
-test("a held result shows how it went, and the arrow crosses to the next game", async () => {
+async function swipe(card, dx) {
+  const face = $(card, ".card.swipe");
+  const at = (type, x) =>
+    face.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: 100, pointerId: 1, bubbles: true }));
+  at("pointerdown", 200);
+  at("pointerup", 200 + dx);
+  await settle(card);
+}
+
+test("a held result shows how it went, and a swipe crosses to the next game", async () => {
   const last = ourGames().filter((g) => g.home_score !== null).at(-1);
   const result = { ...resultOf(last), ended_at: new Date(Date.now() - 3600e3).toISOString() };
   const card = await mount(CARD_CONFIG, hassWith({ states: sensors({ lastResult: result }) }));
   assert.match(text($(card, ".final")), /VINST|FÖRLUST|SLUTRESULTAT/);
   assert.equal(text($(card, ".score")), result.score);
-  await tap(card, ".view-toggle");
+  assert.equal($(card, ".view-toggle"), null);
+  await swipe(card, -120);
   assert.equal($(card, ".final"), null);
   assert.ok($(card, ".kickoff"));
+  await swipe(card, 120);
+  assert.equal(text($(card, ".score")), result.score);
+  unmount(card);
+});
+
+test("a swipe to the right goes back through earlier results", async () => {
+  const card = await mount(CARD_CONFIG, hassWith({ states: sensors() }));
+  assert.ok($(card, ".kickoff"));
+  await swipe(card, 120);
+  assert.ok($(card, ".final"));
+  assert.match(text($(card, ".score")), /^\d+-\d+$/);
+  await swipe(card, 10);
+  assert.ok($(card, ".final"), "a small movement is not a swipe");
+  unmount(card);
+});
+
+test("buttons can be switched off one by one", async () => {
+  const card = await mount({ ...CARD_CONFIG, show_preview: false, show_results: false }, hassWith({ states: sensors() }));
+  assert.deepEqual($$(card, ".footer-bar .bar-button").map(text), ["Tabell"]);
   unmount(card);
 });
 

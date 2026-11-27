@@ -193,7 +193,7 @@ export function barButtons(
         icon: "mdi:broadcast",
         label: "Live",
         badge: liveGames ? String(liveGames) : null,
-        show: liveGames > 0,
+        show: cfg.show_live !== false && liveGames > 0,
       },
       {
         id: "events",
@@ -209,7 +209,7 @@ export function barButtons(
         icon: "mdi:sword-cross",
         label: "Matchinfo",
         badge: null,
-        show: Boolean(upcoming),
+        show: cfg.show_preview !== false && Boolean(upcoming),
         game: upcoming,
       },
       {
