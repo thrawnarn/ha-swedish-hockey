@@ -37,8 +37,14 @@ class _Bus:
 
 
 class _Schedule:
+    def __init__(self):
+        self.applied = 0
+
     def async_save_goal_log(self):
         pass
+
+    def async_apply_finals(self):
+        self.applied += 1
 
 
 class _Hass:
@@ -281,6 +287,58 @@ check(
     len(ends(live)) == 1,
     ends(live),
 )
+
+# The schedule can trail the live feed after the whistle (Östersund-Leksand
+# 2026-11-27 stayed "ongoing" at 3-3 after Leksand's overtime winner), so the
+# decided score is kept on the record for the schedule to show instead.
+live = live_coordinator()
+live._goal_log["g1"] = {"goals": [], "ended": False, "details": {}}
+live.sheet = sheet("0-0", "0-0", "0-0", "0-1")
+announce(live, 0, level)
+check(
+    "a decided end keeps its final score on the record",
+    live._goal_log["g1"].get("final") == [0, 1, "OT"],
+    live._goal_log["g1"],
+)
+check("and has the schedule put it on the game", live._schedule.applied == 1)
+
+live = live_coordinator()
+live._goal_log["g1"] = {"goals": [], "ended": True, "details": {}}
+won = LiveGame(finished=True, decided_in="OT", goals=[FIRST])
+announce(live, 0, won)
+check(
+    "a game that ended before finals were kept gets one on the next reading",
+    live._goal_log["g1"].get("final") == [0, 1, "OT"] and not ends(live),
+    live._goal_log["g1"],
+)
+
+live = live_coordinator()
+live._goal_log["g1"] = {"goals": [], "ended": False, "details": {}}
+announce(live, 30 * 60, level)
+check(
+    "an end that never got a winner keeps no final score",
+    "final" not in live._goal_log["g1"] and live._schedule.applied == 0,
+    live._goal_log["g1"],
+)
+
+Schedule = coordinator.SwedishHockeyCoordinator
+stale = Game(uid="g1", start=_rig._now, home=HOME, away=BBB, state="ongoing",
+             home_score=3, away_score=3)
+other = Game(uid="g2", start=_rig._now, home=HOME, away=BBB, state="ongoing",
+             home_score=1, away_score=1)
+games, settled = Schedule._with_finals([stale, other], {"g1": {"final": [3, 4, "OT"]}})
+check(
+    "the schedule's stale game takes the settled score",
+    settled == ["g1"]
+    and (games[0].state, games[0].home_score, games[0].away_score, games[0].decided_in)
+    == ("post-game", 3, 4, "OT"),
+    games[0],
+)
+check("and a game without one is left alone", games[1] is other, games[1])
+caught_up = Game(uid="g1", start=_rig._now, home=HOME, away=BBB, state="post-game",
+                 home_score=3, away_score=4, decided_in="OT")
+games, settled = Schedule._with_finals([caught_up], {"g1": {"final": [3, 4, "OT"]}})
+check("once the league has caught up nothing is overridden", not settled and games[0] is caught_up)
 
 check(
     "the shirt number does not make a scorer someone else",

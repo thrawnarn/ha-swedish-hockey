@@ -292,9 +292,61 @@ class SwedishHockeyCoordinator(DataUpdateCoordinator[LeagueData]):
             self.update_interval = TABLE_BEHIND_INTERVAL
 
         games = await self._async_with_tv(games)
+        games, settled = self._with_finals(games, await self.async_goal_log())
+        if settled:
+            # The league is still showing a game we saw decided; look again
+            # until it has caught up rather than in six hours.
+            _LOGGER.debug(
+                "The %s schedule is behind on %s, using the settled score",
+                self.league_name,
+                ", ".join(settled),
+            )
+            self.update_interval = TABLE_BEHIND_INTERVAL
         return LeagueData(
             teams=teams, games=games, standings=standings, standings_source=source
         )
+
+    @staticmethod
+    def _with_finals(
+        games: list[Game], log: dict[str, Any]
+    ) -> tuple[list[Game], list[str]]:
+        """Put the final scores the live feed settled on the schedule's games.
+
+        The league's record of a game can trail its own live feed long after
+        the whistle: Östersund-Leksand 2026-11-27 stayed "ongoing" at 3-3 in
+        the schedule although Leksand had won 3-4 in overtime, and the card's
+        game list showed the level score. A game is only overridden while the
+        schedule does not have the same result itself.
+        """
+        settled: list[str] = []
+        out: list[Game] = []
+        for game in games:
+            final = (log.get(game.uid) or {}).get("final")
+            if final and (
+                game.state != STATE_POST_GAME
+                or (game.home_score, game.away_score) != (final[0], final[1])
+            ):
+                game = replace(
+                    game,
+                    state=STATE_POST_GAME,
+                    home_score=final[0],
+                    away_score=final[1],
+                    decided_in=final[2] or game.decided_in,
+                )
+                settled.append(game.uid)
+            out.append(game)
+        return out, settled
+
+    @callback
+    def async_apply_finals(self) -> None:
+        """Show a newly settled final score without waiting for a fetch."""
+        if not self.data or self._goal_log is None:
+            return
+        games, settled = self._with_finals(self.data.games, self._goal_log)
+        if not settled:
+            return
+        self.update_interval = TABLE_BEHIND_INTERVAL
+        self.async_set_updated_data(replace(self.data, games=games))
 
     async def _async_with_tv(self, games: list[Game]) -> list[Game]:
         """Put the TV channels tv.nu lists on the games.
@@ -634,6 +686,12 @@ class LiveScoreCoordinator(DataUpdateCoordinator[LiveGame | None]):
                 return
         details: dict[str, dict[str, Any]] = record.setdefault("details", {})
 
+        if live.finished and record["ended"] and "final" not in record:
+            # Ended before finals were kept: remember it now, so the schedule
+            # can be put right if the league's record is behind.
+            if self._async_keep_final(record, game, live):
+                self._schedule.async_save_goal_log()
+
         # A goal taken back leaves the score lower than one already announced;
         # forget those so the goal that replaces it is announced in turn.
         total_now = sum(parse_score(live.score) or (0, 0))
@@ -723,6 +781,7 @@ class LiveScoreCoordinator(DataUpdateCoordinator[LiveGame | None]):
                     return
             record["ended"] = True
             record.pop("finished_seen", None)
+            self._async_keep_final(record, game, live)
             changed = True
             is_home = game.home.key == self._team_key
             won = None
@@ -739,6 +798,18 @@ class LiveScoreCoordinator(DataUpdateCoordinator[LiveGame | None]):
             )
         if changed:
             self._schedule.async_save_goal_log()
+
+    @callback
+    def _async_keep_final(
+        self, record: dict[str, Any], game: Game, live: LiveGame
+    ) -> bool:
+        """Keep a decided final score on the game's record for the schedule."""
+        score, decided_in = self._final_score(game, live)
+        if score is None or score[0] == score[1]:
+            return False
+        record["final"] = [score[0], score[1], decided_in]
+        self._schedule.async_apply_finals()
+        return True
 
     def _final_score(
         self, game: Game, live: LiveGame
