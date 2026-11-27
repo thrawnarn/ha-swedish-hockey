@@ -71,6 +71,7 @@ export interface CardConfig {
   show_stats?: boolean;
   show_odds?: boolean;
   result_hours?: number;
+  compact?: boolean;
   [key: string]: unknown;
 }
 

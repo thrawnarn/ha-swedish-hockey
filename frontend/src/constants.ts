@@ -11,6 +11,7 @@ export const DEFAULTS = {
   show_stats: true,
   show_odds: true,
   result_hours: 6,
+  compact: false,
 };
 
 export const PLATFORM = "swedish_hockey";

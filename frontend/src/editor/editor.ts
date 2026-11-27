@@ -17,6 +17,7 @@ interface FormField {
 const LABELS: Record<string, string> = {
   team: "Team",
   title: "Title",
+  compact: "Compact (one row)",
   show_clock: "Clock",
   show_powerplay: "Power play",
   show_shots: "Shots on goal",
@@ -31,6 +32,7 @@ const LABELS: Record<string, string> = {
 
 const HELPERS: Record<string, string> = {
   team: "Entities are found from the team’s device.",
+  compact: "Just the clubs and the time or score. Tap a club or the game for the details.",
   result_hours: "How long the finished result stays up. 0 to switch straight to the next game.",
 };
 
@@ -58,6 +60,7 @@ export class HockeyMatchCardEditor extends LitElement {
         selector: { select: { mode: "dropdown", options: teams, custom_value: true } },
       },
       { name: "title", selector: { text: {} } },
+      { name: "compact", selector: { boolean: {} } },
       {
         type: "grid",
         name: "",
@@ -110,7 +113,7 @@ export class HockeyMatchCardEditor extends LitElement {
 // The card's editor, less what only the card face shows.
 export class HockeyMatchBadgeEditor extends HockeyMatchCardEditor {
   protected override schema(): FormField[] {
-    const drop = new Set(["title", "show_powerplay", "show_shots"]);
+    const drop = new Set(["title", "compact", "show_powerplay", "show_shots"]);
     return super
       .schema()
       .filter((s) => !drop.has(s.name))

@@ -588,7 +588,8 @@ var DEFAULTS = {
   show_results: true,
   show_stats: true,
   show_odds: true,
-  result_hours: 6
+  result_hours: 6,
+  compact: false
 };
 var PLATFORM = "swedish_hockey";
 var TABLE_CUTS = [6, 10, 12];
@@ -4186,13 +4187,13 @@ var HockeyController = class {
     if (table?.length) return this.clubsOf(table);
     const seen = /* @__PURE__ */ new Map();
     for (const game of this.schedule?.games ?? []) {
-      for (const side of ["home", "away"]) {
-        const code = game[`${side}_code`];
+      for (const side2 of ["home", "away"]) {
+        const code = game[`${side2}_code`];
         if (code && !seen.has(clubKey(code))) {
           seen.set(clubKey(code), {
             team_code: code,
-            team: game[`${side}_team`],
-            logo: game[`${side}_logo`]
+            team: game[`${side2}_team`],
+            logo: game[`${side2}_logo`]
           });
         }
       }
@@ -4602,6 +4603,153 @@ function tv(ctx, channels) {
   </div>`;
 }
 
+// src/card/compact.ts
+function side(ctx, where, code, name, logo) {
+  const inner = b2`${badge(logo, "c-crest")}<span class="c-name">${name ?? ""}</span>`;
+  if (!code) return b2`<div class="c-team ${where}">${inner}</div>`;
+  const open = () => ctx.ctl.openTeamByCode(code, name, logo);
+  return b2`<div
+    class="c-team ${where} tappable"
+    role="button"
+    tabindex="0"
+    title=${`Visa ${name ?? code}`}
+    @click=${open}
+    @keydown=${onActivate(open)}
+  >
+    ${inner}
+  </div>`;
+}
+function liveLine(stateObj) {
+  const a3 = stateObj.attributes ?? {};
+  const period = a3.period ? String(a3.period).replace(/^P/i, "") : null;
+  const label = a3.intermission ? "Paus" : [period && (/^\d+$/.test(period) ? `P${period}` : period), a3.clock].filter(Boolean).join(" \xB7 ");
+  return b2`<span class="c-live"><span class="dot"></span>${label || "LIVE"}</span>`;
+}
+function resultLine(result) {
+  const extra = result.decided_in ? DECIDED_IN[result.decided_in] : null;
+  const cls = result.won === true ? "won" : result.won === false ? "lost" : "";
+  return b2`<span class=${cls}>${extra ?? "Slut"}</span>`;
+}
+function nextLine(ctx, start) {
+  const { locale } = ctx;
+  const day = relativeDay(start, locale);
+  return day ?? `${start.toLocaleDateString(locale, WEEKDAY)} ${start.toLocaleDateString(locale, DATE)}`;
+}
+function compactFace(ctx, a3, kind, live, next, result, preview) {
+  let big = "-";
+  let small = A;
+  if (kind === "live" && live) {
+    big = live.state;
+    small = liveLine(live);
+  } else if (kind === "result" && result) {
+    big = result.score;
+    small = resultLine(result);
+  } else {
+    const start = new Date(next?.state ?? "");
+    if (!Number.isNaN(start.getTime())) {
+      big = start.toLocaleTimeString(ctx.locale, timeFormat(ctx.hass));
+      small = nextLine(ctx, start);
+    }
+  }
+  const middle = b2`<div class="c-big ${kind}">${big}</div><div class="c-small">${small}</div>`;
+  const open = preview ? () => ctx.ctl.openPreview(preview) : null;
+  return b2`
+    <div class="compact">
+      ${badge(a3.home_logo, "c-bg home")} ${badge(a3.away_logo, "c-bg away")}
+      ${side(ctx, "home", a3.home_code, a3.home_team, a3.home_logo)}
+      ${open ? b2`<div
+            class="c-middle tappable"
+            role="button"
+            tabindex="0"
+            title="Inför matchen"
+            @click=${open}
+            @keydown=${onActivate(open)}
+          >
+            ${middle}
+          </div>` : b2`<div class="c-middle">${middle}</div>`}
+      ${side(ctx, "away", a3.away_code, a3.away_team, a3.away_logo)}
+    </div>
+  `;
+}
+var compactStyles = i`
+  .compact {
+    position: relative;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: var(--ha-card-border-radius, 12px);
+  }
+  .compact .c-bg {
+    position: absolute;
+    top: 50%;
+    height: 170%;
+    width: auto;
+    opacity: 0.1;
+    transform: translateY(-50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .compact .c-bg.placeholder { display: none; }
+  .compact .c-bg.home { left: -24px; }
+  .compact .c-bg.away { right: -24px; }
+  .c-team, .c-middle { position: relative; z-index: 1; }
+  .c-team {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    border-radius: 10px;
+  }
+  .c-team.away { flex-direction: row-reverse; text-align: right; }
+  .c-crest { width: 36px; height: 36px; object-fit: contain; flex: none; }
+  .c-crest.placeholder { width: 36px; height: 36px; }
+  .c-name {
+    font-weight: 600;
+    font-size: 1.05em;
+    color: var(--primary-text-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-middle { text-align: center; min-width: 64px; border-radius: 10px; padding: 0 4px; }
+  .c-big {
+    font-size: 1.45em;
+    font-weight: 600;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    color: var(--primary-text-color);
+  }
+  .c-small {
+    font-size: 0.85em;
+    color: var(--secondary-text-color);
+    white-space: nowrap;
+  }
+  .c-small .won { color: var(--success-color, #43a047); }
+  .c-small .lost { color: var(--error-color, #e53935); }
+  .c-live { display: inline-flex; align-items: center; gap: 5px; color: var(--error-color, #e53935); }
+  .c-live .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: c-pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes c-pulse { 50% { opacity: 0.35; } }
+  .c-team.tappable, .c-middle.tappable { cursor: pointer; }
+  .c-team.tappable:hover, .c-middle.tappable:hover { background: rgba(127, 127, 127, 0.1); }
+  .c-team.tappable:focus-visible, .c-middle.tappable:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+  @media (max-width: 420px) {
+    .c-crest, .c-crest.placeholder { width: 30px; height: 30px; }
+    .c-name { font-size: 0.95em; }
+  }
+`;
+
 // src/parts/odds.ts
 function hasOdds(ctx, odds) {
   return ctx.config.show_odds !== false && Boolean(odds) && [odds.home, odds.draw, odds.away].every((price) => Number(price) > 0);
@@ -4652,11 +4800,11 @@ function resultIsRecent(result, hours) {
   return Date.now() - ended < hours * 36e5;
 }
 function sideButton(ctx, code, name, logo) {
-  const side = b2`
+  const side2 = b2`
     ${badge(logo, "crest")}
     <div class="team-name">${name ?? ""}</div>
   `;
-  if (!code) return b2`<div class="team">${side}</div>`;
+  if (!code) return b2`<div class="team">${side2}</div>`;
   const open = () => ctx.ctl.openTeamByCode(code, name, logo);
   return b2`
     <div
@@ -4667,7 +4815,7 @@ function sideButton(ctx, code, name, logo) {
       @click=${open}
       @keydown=${onActivate(open)}
     >
-      ${side}
+      ${side2}
     </div>
   `;
 }
@@ -4871,10 +5019,10 @@ var HockeyMatchCard = class extends i4 {
     this._config = { ...DEFAULTS, ...config };
   }
   getCardSize() {
-    return 5;
+    return this._config?.compact ? 1 : 5;
   }
   getGridOptions() {
-    return { rows: 4, columns: 12, min_rows: 3, min_columns: 6 };
+    return this._config?.compact ? { rows: 1, columns: 12, min_rows: 1, min_columns: 6 } : { rows: 4, columns: 12, min_rows: 3, min_columns: 6 };
   }
   disconnectedCallback() {
     super.disconnectedCallback();
@@ -4923,6 +5071,20 @@ var HockeyMatchCard = class extends i4 {
       return this.unavailable(isLive);
     }
     const a3 = showingHeldResult ? lastResult : source.attributes ?? {};
+    if (this._config.compact) {
+      return b2`<ha-card class="compact-card">
+        ${compactFace(
+        ctx,
+        a3,
+        isLive ? "live" : showResult ? "result" : "next",
+        live,
+        next,
+        lastResult,
+        isLive || showResult ? null : nextGameOf(next)
+      )}
+        ${this.dialog(ctx)}
+      </ha-card>`;
+    }
     return b2`
       <ha-card>
         ${this._config.title || canToggle ? b2`<div class="title">
@@ -5009,7 +5171,7 @@ HockeyMatchCard.properties = {
   _view: { state: true },
   _reload: { state: true }
 };
-HockeyMatchCard.styles = [cardStyles, phoneDialogStyles];
+HockeyMatchCard.styles = [cardStyles, phoneDialogStyles, compactStyles];
 
 // src/card/badge.ts
 var HockeyMatchBadge = class extends HockeyMatchCard {
@@ -5340,6 +5502,7 @@ var HockeyTeamPicker = class extends PartElement {
 var LABELS = {
   team: "Team",
   title: "Title",
+  compact: "Compact (one row)",
   show_clock: "Clock",
   show_powerplay: "Power play",
   show_shots: "Shots on goal",
@@ -5353,6 +5516,7 @@ var LABELS = {
 };
 var HELPERS = {
   team: "Entities are found from the team\u2019s device.",
+  compact: "Just the clubs and the time or score. Tap a club or the game for the details.",
   result_hours: "How long the finished result stays up. 0 to switch straight to the next game."
 };
 var HockeyMatchCardEditor = class extends i4 {
@@ -5370,6 +5534,7 @@ var HockeyMatchCardEditor = class extends i4 {
         selector: { select: { mode: "dropdown", options: teams, custom_value: true } }
       },
       { name: "title", selector: { text: {} } },
+      { name: "compact", selector: { boolean: {} } },
       {
         type: "grid",
         name: "",
@@ -5422,7 +5587,7 @@ HockeyMatchCardEditor.properties = {
 };
 var HockeyMatchBadgeEditor = class extends HockeyMatchCardEditor {
   schema() {
-    const drop = /* @__PURE__ */ new Set(["title", "show_powerplay", "show_shots"]);
+    const drop = /* @__PURE__ */ new Set(["title", "compact", "show_powerplay", "show_shots"]);
     return super.schema().filter((s4) => !drop.has(s4.name)).map((s4) => s4.schema ? { ...s4, schema: s4.schema.filter((f3) => !drop.has(f3.name)) } : s4);
   }
 };
@@ -5631,7 +5796,7 @@ function scoreboard(ctx, options) {
   } = options;
   const homeScore = Number(home.score);
   const awayScore = Number(away.score);
-  const side = (team, mine, theirs) => {
+  const side2 = (team, mine, theirs) => {
     const open = () => ctx.ctl.openTeamByCode(team.code, team.name, team.logo);
     return b2`
       <div
@@ -5653,7 +5818,7 @@ function scoreboard(ctx, options) {
       ${badge(home.logo, "sb-bg home")}
       ${badge(away.logo, "sb-bg away")}
       <div class="sb-row">
-        ${side(home, homeScore, awayScore)}
+        ${side2(home, homeScore, awayScore)}
         <div class="sb-centre">
           ${centre ?? b2`<span class="sb-status">
               ${playing ? b2`<span class="dot"></span>LIVE` : status}
@@ -5666,7 +5831,7 @@ function scoreboard(ctx, options) {
             ${clock ? b2`<span class="sb-clock">${clock}</span>` : A}
             ${periodScoresLine(periodScores)}`}
         </div>
-        ${side(away, awayScore, homeScore)}
+        ${side2(away, awayScore, homeScore)}
       </div>
       ${extra}
     </div>
@@ -6332,37 +6497,37 @@ var HockeyPreviewView = class extends PartElement {
     return b2`
       <div class="team-section">Form</div>
       <div class="pv-teams">
-        ${sides.map(([side, where]) => this.teamCard(side, where))}
+        ${sides.map(([side2, where]) => this.teamCard(side2, where))}
       </div>
     `;
   }
-  teamCard(side, where) {
-    if (!side) return A;
+  teamCard(side2, where) {
+    if (!side2) return A;
     const { ctl } = this.ctx;
-    const venueForm = where === "home" ? side.home_form : side.away_form;
-    const venueRecord = where === "home" ? side.home_record : side.away_record;
-    const last = side.last_game;
+    const venueForm = where === "home" ? side2.home_form : side2.away_form;
+    const venueRecord = where === "home" ? side2.home_record : side2.away_record;
+    const last = side2.last_game;
     const fact = (label, value, cls = "") => value === null || value === void 0 || value === "" ? A : b2`<div class="pv-fact">
             <span class="pv-fact-label">${label}</span>
             <span class="pv-fact-value ${cls}">${value}</span>
           </div>`;
     return b2`
-      <div class="pv-team" style=${`--club: ${ctl.clubColourOf(side.team_code)}`}>
+      <div class="pv-team" style=${`--club: ${ctl.clubColourOf(side2.team_code)}`}>
         <div class="pv-team-head">
-          ${badge(side.logo, "pv-crest")}<span class="pv-team-name">${side.team}</span>
+          ${badge(side2.logo, "pv-crest")}<span class="pv-team-name">${side2.team}</span>
         </div>
-        ${fact("Senaste 5", side.form?.length ? this.pips(side.form) : null)}
+        ${fact("Senaste 5", side2.form?.length ? this.pips(side2.form) : null)}
         ${fact(
       where === "home" ? "Hemma" : "Borta",
       venueForm?.length ? b2`${this.pips(venueForm)}<span class="pv-record">${recordText(venueRecord)}</span>` : null
     )}
-        ${fact("S\xE4songen (V\u2013\xD6V\u2013\xD6F\u2013F)", recordText(side.record))}
-        ${fact("Svit", streakText(side.streak))}
+        ${fact("S\xE4songen (V\u2013\xD6V\u2013\xD6F\u2013F)", recordText(side2.record))}
+        ${fact("Svit", streakText(side2.streak))}
         ${fact(
       "F\xF6rra matchen",
       last ? `${RESULT_LETTER[last.result] ?? ""} ${String(last.score).replace("-", "\u2013")} mot ${last.opponent_name ?? last.opponent}` : null
     )}
-        ${fact("Vila", restText(side.rest_days), side.rest_days === 1 ? "warn" : "")}
+        ${fact("Vila", restText(side2.rest_days), side2.rest_days === 1 ? "warn" : "")}
       </div>
     `;
   }
@@ -6588,9 +6753,9 @@ var HockeyPreviewView = class extends PartElement {
       <div class="team-section">Att hålla ögonen på</div>
       <div class="ts-leaders">
         ${boards.map(
-      ({ code, side, top, keeper }) => b2`
+      ({ code, side: side2, top, keeper }) => b2`
             <div class="ts-board">
-              <span class="ts-board-title">${side?.team ?? code}</span>
+              <span class="ts-board-title">${side2?.team ?? code}</span>
               ${top.map(
         ({ row, rank }) => b2`
                   <span class="ts-board-row">

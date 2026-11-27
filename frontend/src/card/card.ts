@@ -17,6 +17,7 @@ import { findTeams } from "../teams";
 import { localeOf } from "../time";
 import type { CardConfig, HomeAssistant, Row } from "../types";
 import { badge } from "../parts/common";
+import { compactFace, compactStyles } from "./compact";
 import {
   barButtons,
   footer,
@@ -48,7 +49,7 @@ export class HockeyMatchCard extends LitElement {
     _reload: { state: true },
   };
 
-  static override styles = [cardStyles, phoneDialogStyles];
+  static override styles = [cardStyles, phoneDialogStyles, compactStyles];
 
   static getConfigElement(): HTMLElement {
     return document.createElement("hockey-match-card-editor");
@@ -74,11 +75,13 @@ export class HockeyMatchCard extends LitElement {
   }
 
   getCardSize(): number {
-    return 5;
+    return this._config?.compact ? 1 : 5;
   }
 
   getGridOptions() {
-    return { rows: 4, columns: 12, min_rows: 3, min_columns: 6 };
+    return this._config?.compact
+      ? { rows: 1, columns: 12, min_rows: 1, min_columns: 6 }
+      : { rows: 4, columns: 12, min_rows: 3, min_columns: 6 };
   }
 
   override disconnectedCallback(): void {
@@ -150,6 +153,22 @@ export class HockeyMatchCard extends LitElement {
     }
 
     const a = showingHeldResult ? (lastResult as Row) : (source.attributes ?? {});
+    if (this._config.compact) {
+      // One row: no title, no footer; a held result goes back to the next
+      // game on its own once result_hours is up.
+      return html`<ha-card class="compact-card">
+        ${compactFace(
+          ctx,
+          a,
+          isLive ? "live" : showResult ? "result" : "next",
+          live,
+          next,
+          lastResult,
+          isLive || showResult ? null : nextGameOf(next),
+        )}
+        ${this.dialog(ctx)}
+      </ha-card>`;
+    }
     return html`
       <ha-card>
         ${this._config.title || canToggle
