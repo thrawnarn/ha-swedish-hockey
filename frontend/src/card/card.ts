@@ -158,7 +158,7 @@ export class HockeyMatchCard extends LitElement {
     if (this._config.compact) {
       // One row: no title, no footer; a held result goes back to the next
       // game on its own once result_hours is up.
-      return html`<ha-card class="compact-card">
+      return html`<ha-card class="compact-card" @click=${this.tapAction}>
         ${compactFace(
           ctx,
           a,
@@ -178,6 +178,7 @@ export class HockeyMatchCard extends LitElement {
           : nothing}
         <div
           class="card swipe"
+          @click=${this.tapAction}
           @pointerdown=${this.swipeStart}
           @pointerup=${(e: PointerEvent) => this.swipeEnd(e, slides)}
           @pointercancel=${() => (this._swipe = null)}
@@ -247,6 +248,50 @@ export class HockeyMatchCard extends LitElement {
       ${error ? html`<div class="reload-error">${error}</div>` : nothing}
     </ha-card>`;
   }
+
+  // ---- What a tap on the face opens ------------------------------------------
+  //
+  // By default the clubs open their pages and the game its own; tap_view sends
+  // a tap anywhere on the face to one view instead, or nowhere.
+
+  private tapAction = {
+    capture: true,
+    handleEvent: (e: Event) => {
+      const view = String(this._config?.tap_view ?? "auto");
+      if (view === "auto") return;
+      e.stopPropagation();
+      e.preventDefault();
+      const ctl = this.ctl;
+      switch (view) {
+        case "none":
+          return;
+        case "table":
+        case "schedule":
+        case "stats":
+          ctl.openTab(view);
+          return;
+        case "live":
+          ctl.openTab("today");
+          return;
+        case "results":
+          ctl.openBarButton("results");
+          return;
+        case "events": {
+          const live = ctl.state(ctl.ids.live)?.attributes?.events;
+          if (Array.isArray(live) && live.length) ctl.openBarButton("events");
+          else ctl.openTab("table");
+          return;
+        }
+        case "team": {
+          const a = ctl.state(ctl.ids.next)?.attributes ?? {};
+          const code = ctl.teamRef();
+          const home = a.home_code === code;
+          ctl.openTeamByCode(code, home ? a.home_team : a.away_team, home ? a.home_logo : a.away_logo);
+          return;
+        }
+      }
+    },
+  };
 
   // ---- Swiping between games ------------------------------------------------
   //

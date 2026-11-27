@@ -74,6 +74,7 @@ export interface CardConfig {
   show_odds?: boolean;
   result_hours?: number;
   compact?: boolean;
+  tap_view?: string;
   [key: string]: unknown;
 }
 

@@ -591,7 +591,8 @@ var DEFAULTS = {
   show_stats: true,
   show_odds: true,
   result_hours: 6,
-  compact: false
+  compact: false,
+  tap_view: "auto"
 };
 var PLATFORM = "swedish_hockey";
 var TABLE_CUTS = [6, 10, 12];
@@ -5005,6 +5006,48 @@ var HockeyMatchCard = class extends i4 {
     this._upcomingAt = 0;
     this._swipe = null;
     this.ctl = new HockeyController(this);
+    // ---- What a tap on the face opens ------------------------------------------
+    //
+    // By default the clubs open their pages and the game its own; tap_view sends
+    // a tap anywhere on the face to one view instead, or nowhere.
+    this.tapAction = {
+      capture: true,
+      handleEvent: (e4) => {
+        const view = String(this._config?.tap_view ?? "auto");
+        if (view === "auto") return;
+        e4.stopPropagation();
+        e4.preventDefault();
+        const ctl = this.ctl;
+        switch (view) {
+          case "none":
+            return;
+          case "table":
+          case "schedule":
+          case "stats":
+            ctl.openTab(view);
+            return;
+          case "live":
+            ctl.openTab("today");
+            return;
+          case "results":
+            ctl.openBarButton("results");
+            return;
+          case "events": {
+            const live = ctl.state(ctl.ids.live)?.attributes?.events;
+            if (Array.isArray(live) && live.length) ctl.openBarButton("events");
+            else ctl.openTab("table");
+            return;
+          }
+          case "team": {
+            const a3 = ctl.state(ctl.ids.next)?.attributes ?? {};
+            const code = ctl.teamRef();
+            const home = a3.home_code === code;
+            ctl.openTeamByCode(code, home ? a3.home_team : a3.away_team, home ? a3.home_logo : a3.away_logo);
+            return;
+          }
+        }
+      }
+    };
     this.swipeStart = (e4) => {
       if (e4.pointerType === "mouse" && e4.button !== 0) return;
       this._swipe = { x: e4.clientX, y: e4.clientY, id: e4.pointerId };
@@ -5082,7 +5125,7 @@ var HockeyMatchCard = class extends i4 {
     const a3 = showingHeldResult ? lastResult : source.attributes ?? {};
     const slides = this.slides(isLive, showingHeldResult ? lastResult : null, next);
     if (this._config.compact) {
-      return b2`<ha-card class="compact-card">
+      return b2`<ha-card class="compact-card" @click=${this.tapAction}>
         ${compactFace(
         ctx,
         a3,
@@ -5100,6 +5143,7 @@ var HockeyMatchCard = class extends i4 {
         ${this._config.title ? b2`<div class="title"><span>${this._config.title}</span></div>` : A}
         <div
           class="card swipe"
+          @click=${this.tapAction}
           @pointerdown=${this.swipeStart}
           @pointerup=${(e4) => this.swipeEnd(e4, slides)}
           @pointercancel=${() => this._swipe = null}
@@ -5597,6 +5641,7 @@ var LABELS = {
   team: "Team",
   title: "Title",
   compact: "Compact (one row)",
+  tap_view: "Tapping the card opens",
   show_clock: "Clock",
   show_powerplay: "Power play",
   show_shots: "Shots on goal",
@@ -5612,6 +5657,7 @@ var LABELS = {
 };
 var HELPERS = {
   team: "Entities are found from the team\u2019s device.",
+  tap_view: "Automatic: a club opens its page, the game opens the game.",
   compact: "Just the clubs and the time or score. Tap a club or the game for the details.",
   result_hours: "How long the finished result stays up. 0 to switch straight to the next game."
 };
@@ -5631,6 +5677,25 @@ var HockeyMatchCardEditor = class extends i4 {
       },
       { name: "title", selector: { text: {} } },
       { name: "compact", selector: { boolean: {} } },
+      {
+        name: "tap_view",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "auto", label: "Automatic (club or game)" },
+              { value: "team", label: "Our club's page" },
+              { value: "table", label: "League table" },
+              { value: "live", label: "Tonight's games (live)" },
+              { value: "schedule", label: "Schedule" },
+              { value: "results", label: "Previous results" },
+              { value: "events", label: "Event log (table between games)" },
+              { value: "stats", label: "Statistics" },
+              { value: "none", label: "Nothing" }
+            ]
+          }
+        }
+      },
       {
         type: "grid",
         name: "",
@@ -5700,7 +5765,7 @@ HockeyMatchCardEditor.properties = {
 };
 var HockeyMatchBadgeEditor = class extends HockeyMatchCardEditor {
   schema() {
-    const drop = /* @__PURE__ */ new Set(["title", "compact", "show_powerplay", "show_shots"]);
+    const drop = /* @__PURE__ */ new Set(["title", "compact", "tap_view", "show_powerplay", "show_shots"]);
     return super.schema().filter((s4) => !drop.has(s4.name)).map((s4) => s4.schema ? { ...s4, schema: s4.schema.filter((f3) => !drop.has(f3.name)) } : s4);
   }
 };

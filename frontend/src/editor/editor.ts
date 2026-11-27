@@ -19,6 +19,7 @@ const LABELS: Record<string, string> = {
   team: "Team",
   title: "Title",
   compact: "Compact (one row)",
+  tap_view: "Tapping the card opens",
   show_clock: "Clock",
   show_powerplay: "Power play",
   show_shots: "Shots on goal",
@@ -35,6 +36,7 @@ const LABELS: Record<string, string> = {
 
 const HELPERS: Record<string, string> = {
   team: "Entities are found from the team’s device.",
+  tap_view: "Automatic: a club opens its page, the game opens the game.",
   compact: "Just the clubs and the time or score. Tap a club or the game for the details.",
   result_hours: "How long the finished result stays up. 0 to switch straight to the next game.",
 };
@@ -64,6 +66,25 @@ export class HockeyMatchCardEditor extends LitElement {
       },
       { name: "title", selector: { text: {} } },
       { name: "compact", selector: { boolean: {} } },
+      {
+        name: "tap_view",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "auto", label: "Automatic (club or game)" },
+              { value: "team", label: "Our club's page" },
+              { value: "table", label: "League table" },
+              { value: "live", label: "Tonight's games (live)" },
+              { value: "schedule", label: "Schedule" },
+              { value: "results", label: "Previous results" },
+              { value: "events", label: "Event log (table between games)" },
+              { value: "stats", label: "Statistics" },
+              { value: "none", label: "Nothing" },
+            ],
+          },
+        },
+      },
       {
         type: "grid",
         name: "",
@@ -133,7 +154,7 @@ export class HockeyMatchCardEditor extends LitElement {
 // The card's editor, less what only the card face shows.
 export class HockeyMatchBadgeEditor extends HockeyMatchCardEditor {
   protected override schema(): FormField[] {
-    const drop = new Set(["title", "compact", "show_powerplay", "show_shots"]);
+    const drop = new Set(["title", "compact", "tap_view", "show_powerplay", "show_shots"]);
     return super
       .schema()
       .filter((s) => !drop.has(s.name))

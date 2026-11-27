@@ -54,6 +54,22 @@ test("a swipe to the right goes back through earlier results", async () => {
   unmount(card);
 });
 
+test("tap_view sends a tap anywhere on the face to that view", async () => {
+  const card = await mount({ ...CARD_CONFIG, tap_view: "table" }, hassWith({ states: sensors() }));
+  await tap(card, ".team.tappable");
+  assert.equal(card.ctl.panel, "table");
+  assert.equal(card.ctl.tableView, "table");
+  assert.equal(card.ctl.team, null, "the club's page is not opened as well");
+  unmount(card);
+});
+
+test("tap_view none leaves the face still", async () => {
+  const card = await mount({ ...CARD_CONFIG, tap_view: "none" }, hassWith({ states: sensors() }));
+  await tap(card, ".middle.tappable");
+  assert.ok(!card.ctl.panel);
+  unmount(card);
+});
+
 test("buttons can be switched off one by one", async () => {
   const card = await mount({ ...CARD_CONFIG, show_preview: false, show_results: false }, hassWith({ states: sensors() }));
   assert.deepEqual($$(card, ".footer-bar .bar-button").map(text), ["Tabell"]);
