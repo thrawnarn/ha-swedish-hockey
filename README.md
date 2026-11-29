@@ -115,6 +115,9 @@ Any game still to come opens a preview: tap it in the schedule, among
 today's games or on a club's page, tap the middle of the card or its
 **Matchinfo** button, or tap the badge while it shows the next game.
 
+Swipe the card sideways to step through the games: to the right back through
+the recent results, to the left on through the games still to come.
+
 `team` is the club code or the team device's name. The card finds the team's
 sensors from its device; `live_entity`, `next_entity` and `standings_entity`
 override that for hand-written YAML.
@@ -126,7 +129,11 @@ override that for hand-written YAML.
 | `show_powerplay` | `true` | The power play line |
 | `show_shots` | `true` | Shots on goal under the score |
 | `show_tv` | `true` | TV channels |
+| `compact` | `false` | One row: the clubs and the time or the score, no buttons |
+| `tap_view` | `auto` | What a tap on the face opens: `auto` (a club its page, the game its own), `team`, `table`, `live`, `schedule`, `results`, `events`, `stats` or `none` |
+| `show_live` | `true` | The button for tonight's games, while any are on |
 | `show_events` | `true` | The match log button |
+| `show_preview` | `true` | The **Matchinfo** button for the next game |
 | `show_table` | `true` | The table button and tab |
 | `show_results` | `true` | The earlier results button |
 | `show_stats` | `true` | The statistics tab and figures |
